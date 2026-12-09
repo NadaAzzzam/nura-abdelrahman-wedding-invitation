@@ -159,13 +159,29 @@ function loadYouTubeApi() {
   return youtubeApiPromise;
 }
 
+/** Sales previews embed this page in a phone. They stay silent, with no player at all. */
+function isQuietPreview() {
+  try {
+    if (window.self !== window.top) return true;
+  } catch {
+    return true;
+  }
+  return new URLSearchParams(window.location.search).get("preview") === "1";
+}
+
 function VocalButton() {
   const containerRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<VocalPlayer | null>(null);
-  const userPausedRef = useRef(false);
+  const askedRef = useRef(false);
   const [playing, setPlaying] = useState(false);
+  const [quiet, setQuiet] = useState(true);
 
   useEffect(() => {
+    setQuiet(isQuietPreview());
+  }, []);
+
+  useEffect(() => {
+    if (quiet) return;
     const container = containerRef.current;
     if (!container) return;
 
@@ -173,19 +189,6 @@ function VocalButton() {
     let player: VocalPlayer | null = null;
     const mount = document.createElement("div");
     container.appendChild(mount);
-
-    const play = () => {
-      if (!userPausedRef.current) playerRef.current?.playVideo?.();
-    };
-
-    const onGesture = () => play();
-    window.addEventListener("pointerdown", onGesture, true);
-    window.addEventListener("keydown", onGesture, true);
-
-    const removeGestureListeners = () => {
-      window.removeEventListener("pointerdown", onGesture, true);
-      window.removeEventListener("keydown", onGesture, true);
-    };
 
     void loadYouTubeApi().then(() => {
       if (cancelled || !window.YT) return;
@@ -195,7 +198,7 @@ function VocalButton() {
         host: "https://www.youtube-nocookie.com",
         videoId: VOCAL_TRACK_ID,
         playerVars: {
-          autoplay: 1,
+          autoplay: 0,
           controls: 0,
           loop: 1,
           playlist: VOCAL_TRACK_ID,
@@ -211,16 +214,14 @@ function VocalButton() {
             const frame = event.target.getIframe();
             frame.title = "بارك الله لكما — فوكال بدون موسيقى";
             frame.setAttribute("allow", "autoplay; encrypted-media");
-            play();
           },
           onStateChange: (event) => {
-            if (userPausedRef.current) {
+            if (!askedRef.current) {
               if (event.data === 1 || event.data === 3) event.target.pauseVideo();
               setPlaying(false);
               return;
             }
             setPlaying(event.data === 1 || event.data === 3);
-            if (event.data === 1) removeGestureListeners();
           },
           onAutoplayBlocked: () => setPlaying(false),
         },
@@ -230,7 +231,6 @@ function VocalButton() {
 
     return () => {
       cancelled = true;
-      removeGestureListeners();
       playerRef.current = null;
       try {
         player?.destroy();
@@ -238,18 +238,20 @@ function VocalButton() {
         mount.remove();
       }
     };
-  }, []);
+  }, [quiet]);
+
+  if (quiet) return null;
 
   const togglePlayback = () => {
     const player = playerRef.current;
     if (!player) return;
     if (playing) {
-      userPausedRef.current = true;
+      askedRef.current = false;
       player.pauseVideo();
       setPlaying(false);
       return;
     }
-    userPausedRef.current = false;
+    askedRef.current = true;
     player.playVideo();
   };
 
